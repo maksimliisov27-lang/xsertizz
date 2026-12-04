@@ -140,6 +140,7 @@
 
   .stamp--right { transform: rotate(1.5deg); }
 
+  /* ---------- 3D сердечко: оптимизировано под мобильные ---------- */
   .heart-stage {
     position: relative;
     height: clamp(118px, 24vw, 150px);
@@ -147,7 +148,11 @@
     align-items: center;
     justify-content: center;
     perspective: 900px;
+    -webkit-perspective: 900px;
+    perspective-origin: 50% 50%;
+    -webkit-perspective-origin: 50% 50%;
     margin: 4px 0 14px;
+    isolation: isolate;
   }
 
   .heart-stage--sm {
@@ -163,14 +168,14 @@
     border-radius: 50%;
     background: radial-gradient(circle, rgba(199,43,82,0.22) 0%, rgba(199,43,82,0.05) 45%, transparent 70%);
     pointer-events: none;
-    animation: heartbeat 2.6s ease-in-out infinite;
+    will-change: transform, opacity;
+    animation: heartbeat 3s ease-in-out infinite;
   }
 
   @keyframes heartbeat {
     0%, 100% { transform: scale(1); opacity: 1; }
-    18%      { transform: scale(1.18); opacity: 1.15; }
-    32%      { transform: scale(1); opacity: 1; }
-    48%      { transform: scale(1.1); opacity: 1.1; }
+    20%      { transform: scale(1.08); opacity: 1.05; }
+    40%      { transform: scale(1); opacity: 1; }
   }
 
   .heart-3d {
@@ -178,27 +183,34 @@
     z-index: 1;
     width: clamp(82px, 20vw, 110px);
     height: clamp(82px, 20vw, 110px);
+    -webkit-transform-style: preserve-3d;
     transform-style: preserve-3d;
     will-change: transform;
-    animation: heartWobble 6s ease-in-out infinite;
+    animation: heartWobble 7.5s ease-in-out infinite;
   }
 
   .heart-3d--sm {
     width: clamp(66px, 16vw, 84px);
     height: clamp(66px, 16vw, 84px);
-    animation-duration: 7.5s;
+    animation-duration: 8.5s;
     animation-delay: -2.4s;
   }
 
   @keyframes heartWobble {
-    0%, 100% { transform: rotateY(-32deg) rotateX(-10deg); }
-    50%      { transform: rotateY(32deg)  rotateX(-10deg); }
+    0%, 100% {
+      -webkit-transform: translate3d(0,0,0) rotateY(-20deg) rotateX(-6deg);
+      transform: translate3d(0,0,0) rotateY(-20deg) rotateX(-6deg);
+    }
+    50% {
+      -webkit-transform: translate3d(0,0,0) rotateY(20deg) rotateX(-6deg);
+      transform: translate3d(0,0,0) rotateY(20deg) rotateX(-6deg);
+    }
   }
 
   .heart-layer {
     position: absolute;
     inset: 0;
-    backface-visibility: hidden;
+    /* без backface-visibility: hidden — это часто и есть причина мерцания на Android */
     -webkit-mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><path fill='white' d='M50 88 C20 65 5 45 5 30 C5 15 17 5 30 5 C40 5 47 12 50 18 C53 12 60 5 70 5 C83 5 95 15 95 30 C95 45 80 65 50 88 Z'/></svg>");
     -webkit-mask-position: center;
     -webkit-mask-size: contain;
@@ -732,13 +744,13 @@
   const isMobile = window.matchMedia('(max-width: 700px)').matches
                 || window.matchMedia('(hover: none)').matches;
 
-  /* ---------- 3D-сердечки ---------- */
+  /* ---------- 3D-сердечки: меньше слоёв на мобильном ---------- */
   (function () {
     const hearts = document.querySelectorAll('.heart-3d');
     if (!hearts.length) return;
 
-    const LAYERS = isMobile ? 18 : 26;
-    const DEPTH  = isMobile ? 38 : 52;
+    const LAYERS = isMobile ? 8 : 22;
+    const DEPTH  = isMobile ? 26 : 48;
     const back  = [138, 30, 58];
     const front = [226, 74, 112];
 
@@ -748,7 +760,7 @@
         layer.className = 'heart-layer';
         const t = i / (LAYERS - 1);
         const z = (t - 0.5) * DEPTH;
-        layer.style.transform = 'translateZ(' + z.toFixed(2) + 'px)';
+        layer.style.transform = 'translate3d(0, 0, ' + z.toFixed(2) + 'px)';
         const r = Math.round(back[0] + (front[0] - back[0]) * t);
         const g = Math.round(back[1] + (front[1] - back[1]) * t);
         const b = Math.round(back[2] + (front[2] - back[2]) * t);
@@ -783,7 +795,7 @@
     }
 
     const colors = ['#a33b2e', '#b8544a', '#c9786b', '#d9a89d'];
-    const COUNT = Math.min(isMobile ? 10 : 16, Math.max(6, Math.round(W / 100)));
+    const COUNT = Math.min(isMobile ? 8 : 16, Math.max(6, Math.round(W / 100)));
 
     function newPetal(initial) {
       return {
@@ -844,7 +856,7 @@
     requestAnimationFrame(loop);
   })();
 
-  /* ---------- страницы с направленной анимацией ---------- */
+  /* ---------- страницы ---------- */
   const pages = document.querySelectorAll('.page');
   const prevBtn = document.getElementById('pagePrev');
   const nextBtn = document.getElementById('pageNext');
