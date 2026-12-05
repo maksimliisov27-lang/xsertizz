@@ -140,7 +140,6 @@
 
   .stamp--right { transform: rotate(1.5deg); }
 
-  /* ---------- 3D сердечко: оптимизировано под мобильные ---------- */
   .heart-stage {
     position: relative;
     height: clamp(118px, 24vw, 150px);
@@ -210,7 +209,6 @@
   .heart-layer {
     position: absolute;
     inset: 0;
-    /* без backface-visibility: hidden — это часто и есть причина мерцания на Android */
     -webkit-mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><path fill='white' d='M50 88 C20 65 5 45 5 30 C5 15 17 5 30 5 C40 5 47 12 50 18 C53 12 60 5 70 5 C83 5 95 15 95 30 C95 45 80 65 50 88 Z'/></svg>");
     -webkit-mask-position: center;
     -webkit-mask-size: contain;
@@ -221,10 +219,7 @@
     mask-repeat: no-repeat;
   }
 
-  /* ---------- СТРАНИЦЫ ---------- */
-  .page {
-    display: none;
-  }
+  .page { display: none; }
   .page.active { display: block; }
 
   .page.active.from-right {
@@ -314,7 +309,6 @@
     margin-top: 4px;
   }
 
-  /* ---------- фото ---------- */
   .photo-wrap {
     position: relative;
     background: #fff;
@@ -646,7 +640,6 @@
 <div class="paper">
   <div class="tape"></div>
 
-  <!-- ================= СТРАНИЦА 1 · ОБЛОЖКА ================= -->
   <section class="page active">
     <div class="label">обложка · для Юли · 1 из 5</div>
     <h1>Юля,</h1>
@@ -662,7 +655,6 @@
     </p>
   </section>
 
-  <!-- ================= СТРАНИЦА 2 ================= -->
   <section class="page">
     <div class="label">кое-что на память · 2 из 5</div>
 
@@ -686,7 +678,6 @@
     </div>
   </section>
 
-  <!-- ================= СТРАНИЦА 3 ================= -->
   <section class="page">
     <div class="label">собственно, текст · 3 из 5</div>
 
@@ -699,7 +690,6 @@
     <div class="signature">Люблю.</div>
   </section>
 
-  <!-- ================= СТРАНИЦА 4 ================= -->
   <section class="page">
     <div class="label">и на всякий случай · 4 из 5</div>
 
@@ -712,7 +702,6 @@
     <div class="secret" id="secret">Я до сих пор вспоминаю, как в первый раз стояли возле твоего подъезда и разговаривали.</div>
   </section>
 
-  <!-- ================= СТРАНИЦА 5 · ОБЛОЖКА-ФИНАЛ ================= -->
   <section class="page">
     <div class="label">обложка · конец · 5 из 5</div>
     <h1>Вот и всё.</h1>
@@ -744,7 +733,7 @@
   const isMobile = window.matchMedia('(max-width: 700px)').matches
                 || window.matchMedia('(hover: none)').matches;
 
-  /* ---------- 3D-сердечки: меньше слоёв на мобильном ---------- */
+  /* ---------- 3D-сердечки ---------- */
   (function () {
     const hearts = document.querySelectorAll('.heart-3d');
     if (!hearts.length) return;
@@ -908,7 +897,12 @@
   }
   showPage(0, 1);
 
-  /* ---------- фото ---------- */
+  /* ============================================================
+     ФОТО — ИСПРАВЛЕНА ЛОГИКА СМЕНЫ
+     Главное: preload через постоянный кэш Image-объектов,
+     смена src только после загрузки, защита от гонок.
+     ============================================================ */
+
   const photos = [
     'photo1.jpg',
     'photo2.jpg',
@@ -917,9 +911,12 @@
     'photo5.jpg'
   ];
 
+  // Постоянный кэш Image-объектов — не даём GC их собрать
+  const imageCache = {};
   photos.forEach(function (src) {
-    const pre = new Image();
-    pre.src = src;
+    const im = new Image();
+    im.src = src;
+    imageCache[src] = im;
   });
 
   let photoIndex = 0;
@@ -929,43 +926,111 @@
   const empty = document.getElementById('photoEmpty');
   const photoCounter = document.getElementById('counter');
 
+  function getPreloader(src) {
+    if (imageCache[src]) return imageCache[src];
+    const im = new Image();
+    im.src = src;
+    imageCache[src] = im;
+    return im;
+  }
+
   function showPhoto(i, dir) {
+    if (photoBusy) return;
+
     const newIndex = (i + photos.length) % photos.length;
-    if (newIndex === photoIndex || photoBusy) return;
+    if (newIndex === photoIndex) return;
+
+    const newSrc = photos[newIndex];
+    if (newSrc === photos[photoIndex]) return;
+
     photoBusy = true;
 
     const direction = dir === undefined
       ? (newIndex > photoIndex ? 1 : -1)
       : dir;
 
-    img.classList.add(direction > 0 ? 'out-left' : 'out-right');
+    const preloader = getPreloader(newSrc);
+    let handled = false;
 
-    setTimeout(function () {
-      img.style.transition = 'none';
+    function startAnimation() {
+      if (handled) return;
+      handled = true;
+
+      // out
+      img.classList.add(direction > 0 ? 'out-left' : 'out-right');
+
+      setTimeout(function () {
+        // --- безопасная замена картинки ---
+        // Отключаем переходы, ставим в стартовое положение
+        img.style.transition = 'none';
+        img.classList.remove('out-left', 'out-right');
+        img.classList.add(direction > 0 ? 'in-from-right' : 'in-from-left');
+        img.style.display = 'block';
+        empty.style.display = 'none';
+
+        // Меняем src — теперь точно из кэша, потому что preloader уже загружен
+        img.src = newSrc;
+        photoIndex = newIndex;
+
+        // Принудительный reflow
+        void img.offsetWidth;
+        img.style.transition = '';
+        void img.offsetWidth;
+
+        // Запускаем in-анимацию
+        img.classList.remove('in-from-right', 'in-from-left');
+
+        photoCounter.textContent = (photoIndex + 1) + ' / ' + photos.length;
+        tick(photoCounter);
+
+        // Даём анимации доиграть
+        setTimeout(function () { photoBusy = false; }, 460);
+      }, 230);
+    }
+
+    function showError() {
+      if (handled) return;
+      handled = true;
+
       img.classList.remove('out-left', 'out-right');
-      img.classList.add(direction > 0 ? 'in-from-right' : 'in-from-left');
+      img.style.transition = '';
+      img.style.display = 'none';
+      empty.style.display = 'flex';
+      empty.innerHTML = 'фото ' + (newIndex + 1) +
+        '<br>положи ' + newSrc + ' рядом с index.html';
 
       photoIndex = newIndex;
-      img.src = photos[photoIndex];
-
-      void img.offsetWidth;
-
-      img.style.transition = '';
-      void img.offsetWidth;
-      img.classList.remove('in-from-right', 'in-from-left');
-
       photoCounter.textContent = (photoIndex + 1) + ' / ' + photos.length;
-      tick(photoCounter);
+      photoBusy = false;
+    }
 
-      setTimeout(function () { photoBusy = false; }, 460);
-    }, 230);
+    // Подписываемся на события загрузки
+    preloader.addEventListener('load', startAnimation, { once: true });
+    preloader.addEventListener('error', showError, { once: true });
+
+    // Если картинка уже в памяти (кэш) — не ждём событий
+    if (preloader.complete) {
+      if (preloader.naturalWidth > 0) startAnimation();
+      else showError();
+    }
+
+    // Страховка: если за 4 секунды ничего не произошло — показываем ошибку,
+    // чтобы не залипал busy
+    setTimeout(function () {
+      if (!handled) showError();
+    }, 4000);
   }
 
+  // Дополнительная защита: img сам может упасть с ошибкой —
+  // не позволяем вечно висеть busy
   img.addEventListener('error', function () {
-    img.style.display = 'none';
-    empty.style.display = 'flex';
-    empty.innerHTML = 'фото ' + (photoIndex + 1) + '<br>положи ' + photos[photoIndex] + ' рядом с index.html';
-    photoBusy = false;
+    if (photoBusy) {
+      photoBusy = false;
+      img.style.display = 'none';
+      empty.style.display = 'flex';
+      empty.innerHTML = 'фото ' + (photoIndex + 1) +
+        '<br>положи ' + photos[photoIndex] + ' рядом с index.html';
+    }
   });
 
   img.addEventListener('load', function () {
@@ -981,21 +1046,46 @@
     const paper = document.querySelector('.paper');
     if (!paper) return;
 
-    let startX = 0, startY = 0, startT = 0, inPhoto = false, touched = false;
+    let startX = 0, startY = 0, startT = 0;
+    let inPhoto = false, touched = false, cancelled = false;
 
     paper.addEventListener('touchstart', function (e) {
-      if (e.touches.length !== 1) return;
+      if (e.touches.length !== 1) {
+        touched = false;
+        return;
+      }
       const t = e.touches[0];
       startX = t.clientX;
       startY = t.clientY;
       startT = Date.now();
       inPhoto = !!e.target.closest('.photo-wrap');
       touched = true;
+      cancelled = false;
+    }, { passive: true });
+
+    // Отмена, если движение пошло преимущественно вертикально
+    paper.addEventListener('touchmove', function (e) {
+      if (!touched) return;
+      const t = e.touches[0];
+      const dx = Math.abs(t.clientX - startX);
+      const dy = Math.abs(t.clientY - startY);
+      if (dy > dx * 1.4 && dy > 10) {
+        cancelled = true;
+      }
+    }, { passive: true });
+
+    // Сброс при отмене жеста системой
+    paper.addEventListener('touchcancel', function () {
+      touched = false;
+      inPhoto = false;
+      cancelled = false;
     }, { passive: true });
 
     paper.addEventListener('touchend', function (e) {
       if (!touched) return;
       touched = false;
+      if (cancelled) { cancelled = false; return; }
+
       const t = e.changedTouches[0];
       const dx = t.clientX - startX;
       const dy = t.clientY - startY;
